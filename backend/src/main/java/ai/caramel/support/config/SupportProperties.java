@@ -42,7 +42,11 @@ public record SupportProperties(
             @Min(2) @Max(200) @DefaultValue("40") int maxMessages,
             @NotNull @DefaultValue("2h") Duration idleTtl) {}
 
-    /** Per-client message limit (spec FR-016, research R-8). */
+    /**
+     * Chat message limit per signed-in user, not per client address (spec FR-021, research A-11).
+     * {@code trustForwardedFor} is now used only by the per-address sign-in and sign-up limiter: when
+     * true, the first {@code X-Forwarded-For} value is taken as the client address.
+     */
     public record RateLimit(
             @Min(1) @Max(1000) @DefaultValue("20") int perMinute,
             @DefaultValue("false") boolean trustForwardedFor) {}

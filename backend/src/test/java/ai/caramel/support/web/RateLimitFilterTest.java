@@ -13,8 +13,13 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 
-/** Spec FR-016: 20 messages per minute per client, with 429 and Retry-After over the limit. */
+/**
+ * FR-021, SC-009: 20 chat messages per minute per signed-in user, not per client address, with
+ * {@code 429} and {@code Retry-After} over the limit (research A-11).
+ */
 class RateLimitFilterTest {
+
+    private static final String SHARED_ADDRESS = "10.0.0.1";
 
     private MutableClock clock;
     private RateLimitFilter filter;
@@ -26,12 +31,12 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void allowsTwentyMessagesPerMinuteAndRejectsTheTwentyFirst() throws Exception {
+    void allowsTwentyMessagesPerMinuteForOneUserAndRejectsTheTwentyFirst() throws Exception {
         for (int i = 0; i < 20; i++) {
-            assertThat(post("10.0.0.1").getStatus()).isEqualTo(200);
+            assertThat(post("user-1", SHARED_ADDRESS).getStatus()).isEqualTo(200);
         }
 
-        MockHttpServletResponse rejected = post("10.0.0.1");
+        MockHttpServletResponse rejected = post("user-1", SHARED_ADDRESS);
 
         assertThat(rejected.getStatus()).isEqualTo(429);
         assertThat(rejected.getHeader("Retry-After")).isNotNull();
@@ -40,47 +45,73 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void deleteIsNotLimited() throws Exception {
+    void twoUsersOnTheSameAddressEachGetTwenty() throws Exception {
         for (int i = 0; i < 20; i++) {
-            post("10.0.0.2");
+            assertThat(post("user-a", SHARED_ADDRESS).getStatus()).isEqualTo(200);
+            assertThat(post("user-b", SHARED_ADDRESS).getStatus()).isEqualTo(200);
         }
-        for (int i = 0; i < 25; i++) {
-            assertThat(delete("10.0.0.2").getStatus()).isEqualTo(200);
+
+        assertThat(post("user-a", SHARED_ADDRESS).getStatus()).isEqualTo(429);
+        assertThat(post("user-b", SHARED_ADDRESS).getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    void oneUserIsLimitedAcrossAddresses() throws Exception {
+        for (int i = 0; i < 20; i++) {
+            post("user-roaming", "10.0.1." + (i + 1));
         }
+
+        assertThat(post("user-roaming", "10.0.2.1").getStatus()).isEqualTo(429);
     }
 
     @Test
     void theWindowSlidesAfterOneMinute() throws Exception {
         for (int i = 0; i < 20; i++) {
-            post("10.0.0.3");
+            post("user-3", SHARED_ADDRESS);
         }
-        assertThat(post("10.0.0.3").getStatus()).isEqualTo(429);
+        assertThat(post("user-3", SHARED_ADDRESS).getStatus()).isEqualTo(429);
 
         clock.advance(Duration.ofSeconds(61));
 
-        assertThat(post("10.0.0.3").getStatus()).isEqualTo(200);
+        assertThat(post("user-3", SHARED_ADDRESS).getStatus()).isEqualTo(200);
     }
 
     @Test
-    void clientsAreLimitedIndependently() throws Exception {
+    void deleteIsNotLimited() throws Exception {
         for (int i = 0; i < 20; i++) {
-            post("10.0.0.4");
+            post("user-4", SHARED_ADDRESS);
         }
-        assertThat(post("10.0.0.4").getStatus()).isEqualTo(429);
-        assertThat(post("10.0.0.5").getStatus()).isEqualTo(200);
+        for (int i = 0; i < 25; i++) {
+            assertThat(send("DELETE", "/api/chat/11111111-1111-4111-8111-111111111111", "user-4",
+                    SHARED_ADDRESS).getStatus()).isEqualTo(200);
+        }
     }
 
-    private MockHttpServletResponse post(String remoteAddress) throws Exception {
-        return send("POST", "/api/chat", remoteAddress);
+    @Test
+    void aRequestWithNoPrincipalPassesThroughUnchanged() throws Exception {
+        for (int i = 0; i < 25; i++) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/chat");
+            request.setRemoteAddr(SHARED_ADDRESS);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+
+            filter.doFilter(request, response, chain);
+
+            assertThat(chain.getRequest()).isSameAs(request);
+            assertThat(response.getStatus()).isEqualTo(200);
+            assertThat(response.getHeader("Retry-After")).isNull();
+        }
     }
 
-    private MockHttpServletResponse delete(String remoteAddress) throws Exception {
-        return send("DELETE", "/api/chat/11111111-1111-4111-8111-111111111111", remoteAddress);
+    private MockHttpServletResponse post(String userId, String remoteAddress) throws Exception {
+        return send("POST", "/api/chat", userId, remoteAddress);
     }
 
-    private MockHttpServletResponse send(String method, String path, String remoteAddress) throws Exception {
+    private MockHttpServletResponse send(String method, String path, String userId, String remoteAddress)
+            throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest(method, path);
         request.setRemoteAddr(remoteAddress);
+        request.setUserPrincipal(() -> userId);
         MockHttpServletResponse response = new MockHttpServletResponse();
         filter.doFilter(request, response, new MockFilterChain());
         return response;

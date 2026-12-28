@@ -1,5 +1,6 @@
 package ai.caramel.support.auth;
 
+import ai.caramel.support.config.SupportProperties;
 import jakarta.servlet.DispatcherType;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
@@ -30,6 +31,8 @@ import tools.jackson.databind.ObjectMapper;
  *       {@code X-XSRF-TOKEN} header on every {@code POST} and {@code DELETE}.</li>
  *   <li>A session older than the absolute limit since sign-in is invalidated before the
  *       context is loaded, so the request continues as a visitor (research A-7).</li>
+ *   <li>Sign-in and sign-up are limited per client address before the CSRF check
+ *       (research A-11).</li>
  *   <li>Unauthenticated is a JSON {@code 401}, a CSRF failure a JSON {@code 403}. Nothing
  *       redirects, and no HTML login page or HTTP Basic prompt exists.</li>
  * </ul>
@@ -52,6 +55,7 @@ public class SecurityConfig {
                                                    CookieCsrfTokenRepository csrfTokenRepository,
                                                    ObjectMapper objectMapper,
                                                    AuthProperties authProperties,
+                                                   SupportProperties supportProperties,
                                                    Clock clock) throws Exception {
         JsonAuthenticationEntryPoint entryPoint = new JsonAuthenticationEntryPoint(objectMapper);
         JsonAccessDeniedHandler accessDeniedHandler = new JsonAccessDeniedHandler(objectMapper, entryPoint);
@@ -59,6 +63,9 @@ public class SecurityConfig {
         http
                 .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfTokenRepository))
                 .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
+                // Per-address sign-in and sign-up limits, before the CSRF check (A-11).
+                .addFilterBefore(new AuthRateLimitFilter(authProperties, supportProperties, clock, objectMapper),
+                        CsrfFilter.class)
                 // Ends a session 7 days after sign-in before the context is loaded from it (A-7).
                 .addFilterBefore(new SessionAbsoluteTimeoutFilter(authProperties, clock),
                         SecurityContextHolderFilter.class)

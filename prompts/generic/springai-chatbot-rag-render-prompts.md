@@ -181,11 +181,12 @@ Check: `cd frontend && npx tsc --noEmit && npm test -- --run && npm run build` a
 
 ## Prompt 2: Refactor into a RAG knowledge bot about Ruthran Raghavan
 
-Run this in the same project after prompt 1 is committed. If you moved the profile files, edit the path in the first line of the prompt.
+Run this in the same project after prompt 1 is committed. The agent downloads the two profile files from this repository's public `main` branch. To use your own documents, change the two URLs at the top of the prompt.
 
 ````text
-SOURCE DOCUMENTS FOLDER: /Users/hnai/Desktop/caramel-ai-support-chat/prompts/generic/knowledge-base/
-(It contains ruthran-raghavan-profile.md and ruthran-raghavan-profile.pdf: the same profile in two formats.)
+SOURCE DOCUMENTS (the same profile in two formats; download both):
+- https://raw.githubusercontent.com/hereandnowai/spring-ai-chatbot-caramel-ai-opus-5-5/main/prompts/generic/knowledge-base/ruthran-raghavan-profile.md
+- https://raw.githubusercontent.com/hereandnowai/spring-ai-chatbot-caramel-ai-opus-5-5/main/prompts/generic/knowledge-base/ruthran-raghavan-profile.pdf
 
 This project is a working generic chatbot: React + TypeScript frontend, Spring Boot 4.1.1 + Spring AI 2.0.1 backend, OpenRouter through the Spring AI OpenAI starter, and SSE streaming. Read README.md, backend/pom.xml, backend/src/main/resources/ai-config.properties, and the chat service and controller before you change anything.
 
@@ -280,7 +281,7 @@ Check: start the app against compose; `docker compose exec db psql -U knowledgeb
 
 # Step 3: Copy the documents into the app
 
-Copy both files from SOURCE DOCUMENTS FOLDER into `backend/src/main/resources/knowledge-base/` (keep their names). They must sit on the classpath so they ship inside the jar and the Docker image. Load them with Spring's `ResourcePatternResolver` and the pattern from `app.rag.documents-location`. Never use `java.io.File` listing, which does not work inside a jar. Any `.md` or `.pdf` dropped into that folder later must be picked up with no code change.
+Download both SOURCE DOCUMENTS into `backend/src/main/resources/knowledge-base/`, keeping their file names: `mkdir -p backend/src/main/resources/knowledge-base && cd backend/src/main/resources/knowledge-base && curl -fLO <url-1> && curl -fLO <url-2>`. Check that the `.md` is about 24 KB and the `.pdf` about 260 KB (`ls -l`), and that `head -1 ruthran-raghavan-profile.md` shows "Ruthran RAGHAVAN". They must sit on the classpath so they ship inside the jar and the Docker image. Load them with Spring's `ResourcePatternResolver` and the pattern from `app.rag.documents-location`. Never use `java.io.File` listing, which does not work inside a jar. Any `.md` or `.pdf` dropped into that folder later must be picked up with no code change.
 
 # Step 4: Ingestion pipeline (`rag/ingest/`)
 
